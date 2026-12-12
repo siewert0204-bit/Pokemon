@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#16212c">
+<title>Kartenordner</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e6ebf0;--sf:#fff;--ink:#16212c;--mute:#5d6b79;--ac:#2f6df6;--ok:#1f9d62;--ln:#cfd7df;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#10171e;--sf:#1a2530;--ink:#e8eef4;--mute:#92a1b0;--ac:#6c9bff;--ok:#3ec98a;--ln:#2b3946}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.4 "Bricolage Grotesque",system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(64px + env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 6px}
+h1{margin:0;font-weight:800;font-size:26px;letter-spacing:-.02em}
+h2{margin:0 0 8px;font-size:20px;font-weight:800}
+main{padding:8px 16px;max-width:720px;margin:auto}
+select,input,button{font:inherit;color:inherit}
+select,input{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:9px 11px;min-width:0}
+button{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--ac);border:1px solid var(--ln)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--sf);border-top:1px solid var(--ln);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:var(--mute);border-radius:0;padding:16px}
+nav button.on{color:var(--ac);box-shadow:inset 0 3px var(--ac)}
+.row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}
+.row>input{flex:1}
+video{width:100%;max-height:50vh;background:#000;border-radius:12px;display:none;object-fit:cover}
+.hint{color:var(--mute);font-size:14px;margin:6px 0}
+.item{display:flex;gap:12px;align-items:center;background:var(--sf);border-radius:12px;padding:10px;margin:8px 0;cursor:pointer}
+.item img.th{width:56px;height:78px;object-fit:contain;border-radius:4px;background:var(--bg)}
+.item .tx{flex:1;min-width:0}
+.item b{display:block}
+.bar{height:6px;background:var(--ln);border-radius:3px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--ok)}
+.chips{display:flex;gap:6px;margin:10px 0}
+.chips button{background:var(--sf);color:var(--ink);border:1px solid var(--ln);padding:7px 12px}
+.chips button.on{background:var(--ink);color:var(--bg)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(min-width:560px){.grid{grid-template-columns:repeat(4,1fr)}}
+.c{position:relative;text-align:center;font-size:12px;cursor:pointer;background:var(--sf);border-radius:8px;padding:4px 4px 6px}
+.c img,.c .ph{width:100%;aspect-ratio:5/7;object-fit:contain;display:flex;align-items:center;justify-content:center;background:var(--bg);border-radius:4px}
+.c.miss img,.c.miss .ph{filter:grayscale(1);opacity:.4}
+.c.have::after{content:"✓";position:absolute;top:6px;right:6px;background:var(--ok);color:#fff;width:20px;height:20px;border-radius:50%;line-height:20px;font-weight:800}
+.c .n{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c .p a,.item .p a{color:var(--ink);font-weight:600;text-decoration:underline dotted}
+.back{background:none;color:var(--ac);padding:6px 0}
+.sum{background:var(--sf);border-radius:12px;padding:12px;margin:8px 0}
+.err{color:#d33}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Kartenordner</h1>
+  <select id="lang" aria-label="Kartensprache"></select>
+</header>
+<main>
+<section id="v-scan">
+  <video id="cam" playsinline muted></video>
+  <div class="row">
+    <button id="startCam">Kamera starten</button>
+    <button id="shot" hidden>Karte scannen</button>
+  </div>
+  <p class="hint" id="status">Halte die Karte gerade und gut beleuchtet ins Bild, sodass Name (oben) und Nummer (unten) lesbar sind.</p>
+  <div class="row">
+    <input id="qn" placeholder="Name, z. B. Glurak" aria-label="Kartenname">
+    <input id="qnum" placeholder="Nr., z. B. 4/102" size="10" aria-label="Kartennummer">
+  </div>
+  <button id="go">Karte suchen</button>
+  <div id="res"></div>
+</section>
+<section id="v-sets" hidden></section>
+</main>
+<nav>
+  <button data-v="scan" class="on">Scannen</button>
+  <button data-v="sets">Sammlung</button>
+</nav>
+
+<script>
+const API='https://api.tcgdex.net/v2/';
+const LANGS={de:{n:'Deutsch',cm:3,ocr:'deu'},en:{n:'English',cm:1,ocr:'eng'},fr:{n:'Français',cm:2,ocr:'fra'},es:{n:'Español',cm:4,ocr:'spa'},it:{n:'Italiano',cm:5,ocr:'ita'}};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S=JSON.parse(localStorage.getItem('kn')||'null')||{lang:'de',owned:{},sets:{}};
+const PC=JSON.parse(localStorage.getItem('kp')||'{}');
+const save=()=>localStorage.setItem('kn',JSON.stringify(S));
+const eur=v=>v==null?'–':v.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const cmUrl=n=>`https://www.cardmarket.com/${S.lang}/Pokemon/Products/Singles?searchString=${encodeURIComponent(n)}&language=${LANGS[S.lang].cm}`;
+const api=async p=>{const r=await fetch(API+S.lang+p);if(!r.ok)throw new Error('API '+r.status);return r.json()};
+const img=(o,q='low')=>o.image?`${o.image}/${q}.webp`:'';
+const countOwned=id=>Object.keys(S.owned).filter(k=>k.startsWith(id+'-')).length;
+const pool=async(items,fn,n=6)=>{let i=0;await Promise.all(Array(n).fill(0).map(async()=>{while(i<items.length)await fn(items[i++])}))};
+let setCache={},setList=null,flt='all',stream=null;
+
+/* Preise: Cardmarket-Trend in EUR über TCGdex, 24 h im Browser zwischengespeichert */
+async function price(id){
+  const e=PC[id];if(e&&Date.now()-e.ts<864e5)return e.v;
+  try{
+    const d=await api('/cards/'+id),c=d.pricing&&d.pricing.cardmarket;
+    const v=c?{t:c.trend||c['trend-holo']||c.avg||null,l:c.low||c['low-holo']||null}:{t:null,l:null};
+    PC[id]={v,ts:Date.now()};localStorage.setItem('kp',JSON.stringify(PC));return v;
+  }catch(e){return{t:null,l:null}}
+}
+function fillPrice(el,id,name){
+  price(id).then(v=>{if(!el.isConnected)return;
+    el.innerHTML=`<a href="${cmUrl(name)}" target="_blank" rel="noopener" title="Niedrigster Preis: ${eur(v.l)}">${eur(v.t)}</a>`;
+    el.dataset.v=v.t??'';el.dispatchEvent(new Event('priced',{bubbles:true}));});
+}
+
+/* Navigation */
+function go(v){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  $('#v-scan').hidden=v!=='scan';$('#v-sets').hidden=v!=='sets';
+  if(v==='sets')renderSets();
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.v));
+$('#lang').innerHTML=Object.entries(LANGS).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('');
+$('#lang').value=S.lang;
+$('#lang').onchange=e=>{S.lang=e.target.value;save();setCache={};setList=null;$('#res').innerHTML='';if(!$('#v-sets').hidden)renderSets()};
+
+/* Scannen */
+const loadScript=src=>new Promise((ok,no)=>{if(window.Tesseract)return ok();const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+$('#startCam').onclick=async()=>{
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920}}});
+    const v=$('#cam');v.srcObject=stream;v.style.display='block';await v.play();
+    $('#startCam').hidden=true;$('#shot').hidden=false;
+  }catch(e){$('#status').innerHTML='<span class="err">Kein Kamerazugriff. Die App muss über https geöffnet werden und die Kamera erlaubt sein. Du kannst unten auch von Hand suchen.</span>'}
+};
+function crop(v,x,y,w,h){
+  const sw=v.videoWidth,sh=v.videoHeight,c=document.createElement('canvas');
+  c.width=w*sw;c.height=h*sh;c.getContext('2d').drawImage(v,x*sw,y*sh,w*sw,h*sh,0,0,c.width,c.height);return c;
+}
+async function ocr(canvas,lang){
+  const w=await Tesseract.createWorker(lang);
+  const {data}=await w.recognize(canvas);await w.terminate();return data.text;
+}
+const STOP=/^(basis|basic|phase|stage|kp|hp|pv|ps|pf|niv|lv|level|stufe|etape|étape|fase|base)$/i;
+function pickName(t){
+  const lines=t.split('\n').map(l=>l.replace(/[^\p{L}\s'’.-]/gu,' ').split(/\s+/).filter(w=>w.length>1&&!STOP.test(w)).join(' ')).filter(l=>l.length>2);
+  return lines.sort((a,b)=>b.length-a.length)[0]||'';
+}
+$('#shot').onclick=async()=>{
+  const st=$('#status'),v=$('#cam');
+  try{
+    st.textContent='Texterkennung wird geladen …';
+    await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    st.textContent='Karte wird gelesen …';
+    const [top,bot]=await Promise.all([ocr(crop(v,0,.02,.8,.16),LANGS[S.lang].ocr),ocr(crop(v,0,.86,1,.14),'eng')]);
+    const m=bot.match(/(\d{1,3})\s*[\/7I]\s*(\d{1,3})/);
+    $('#qn').value=pickName(top);$('#qnum').value=m?`${+m[1]}/${+m[2]}`:'';
+    st.textContent='Erkannt – prüfe Name und Nummer und korrigiere sie bei Bedarf.';
+    search();
+  }catch(e){st.innerHTML='<span class="err">Erkennung fehlgeschlagen. Bitte von Hand suchen.</span>'}
+};
+$('#go').onclick=search;
+async function search(){
+  const name=$('#qn').value.trim(),m=$('#qnum').value.match(/(\d+)\s*(?:\/\s*(\d+))?/),num=m?+m[1]:0,tot=m&&m[2]?+m[2]:0;
+  const out=$('#res');if(!name){out.innerHTML='<p class="hint">Gib einen Kartennamen ein.</p>';return}
+  out.innerHTML='<p class="hint">Suche …</p>';
+  try{
+    let list=[];
+    for(const q of [name,...name.split(/\s+/).sort((a,b)=>b.length-a.length)]){
+      list=await api('/cards?name='+encodeURIComponent(q));if(list.length)break;
+    }
+    if(num)list=list.filter(c=>c.localId.replace(/^0+/,'')===String(num));
+    const det=await Promise.all(list.slice(0,12).map(c=>api('/cards/'+c.id).catch(()=>null)));
+    let cards=det.filter(Boolean);
+    if(tot){const f=cards.filter(d=>d.set&&d.set.cardCount&&d.set.cardCount.official===tot);if(f.length)cards=f}
+    if(!cards.length){out.innerHTML='<p class="hint">Nichts gefunden. Prüfe die Schreibweise oder lass die Nummer weg.</p>';return}
+    out.innerHTML='';cards.forEach(d=>out.appendChild(resultItem(d)));
+  }catch(e){out.innerHTML='<p class="err">Verbindung zu TCGdex fehlgeschlagen.</p>'}
+}
+function resultItem(d){
+  const el=document.createElement('div');el.className='item';
+  const set=d.set||{},have=!!S.owned[d.id];
+  el.innerHTML=`<img class="th" src="${esc(img(d))}" alt="" loading="lazy"><div class="tx"><b>${esc(d.name)}</b>${esc(set.name)} · ${esc(d.localId)}/${esc(set.cardCount?.official??'?')}<div class="p">…</div></div><button>${have?'✓ Vorhanden':'Hinzufügen'}</button>`;
+  fillPrice(el.querySelector('.p'),d.id,d.name);
+  el.querySelector('button').onclick=e=>{
+    S.owned[d.id]=1;S.sets[set.id]={name:set.name,logo:set.logo||'',total:set.cardCount?.total||set.cardCount?.official||0};
+    save();e.target.textContent='✓ Vorhanden';
+  };
+  return el;
+}
+
+/* Sammlung */
+function renderSets(){
+  const v=$('#v-sets'),ids=Object.keys(S.sets).sort((a,b)=>S.sets[a].name.localeCompare(S.sets[b].name));
+  v.innerHTML=`<h2>Meine Sets</h2><div class="row"><button class="ghost" id="addSet">Set hinzufügen</button></div><div id="sl"></div><div id="pick"></div>`;
+  const sl=$('#sl');
+  if(!ids.length)sl.innerHTML='<p class="hint">Noch keine Sets. Scanne eine Karte oder füge ein Set hinzu, dann siehst du sofort, was fehlt.</p>';
+  ids.forEach(id=>{
+    const s=S.sets[id],n=countOwned(id),pct=s.total?Math.round(n/s.total*100):0,el=document.createElement('div');el.className='item';
+    el.innerHTML=`${s.logo?`<img class="th" style="width:70px;height:50px" src="${esc(s.logo)}.webp" alt="">`:''}<div class="tx"><b>${esc(s.name)}</b>${n} von ${s.total||'?'} Karten<div class="bar"><i style="width:${pct}%"></i></div></div>`;
+    el.onclick=()=>openSet(id);sl.appendChild(el);
+  });
+  $('#addSet').onclick=pickSet;
+}
+async function pickSet(){
+  const p=$('#pick');p.innerHTML='<input id="sq" placeholder="Set suchen …" style="width:100%;margin:8px 0"><div id="sr"></div>';
+  try{setList=setList||await api('/sets')}catch(e){p.innerHTML='<p class="err">Sets konnten nicht geladen werden.</p>';return}
+  const draw=()=>{const q=$('#sq').value.toLowerCase();
+    $('#sr').innerHTML='';setList.filter(s=>s.name.toLowerCase().includes(q)).reverse().slice(0,40).forEach(s=>{
+      const el=document.createElement('div');el.className='item';
+      el.innerHTML=`<div class="tx"><b>${esc(s.name)}</b>${s.cardCount?.total??'?'} Karten</div>`;
+      el.onclick=()=>{S.sets[s.id]={name:s.name,logo:s.logo||'',total:s.cardCount?.total||0};save();openSet(s.id)};
+      $('#sr').appendChild(el)})};
+  $('#sq').oninput=draw;draw();$('#sq').focus();
+}
+async function openSet(id){
+  const v=$('#v-sets');v.innerHTML='<p class="hint">Lade Set …</p>';
+  try{setCache[id]=setCache[id]||await api('/sets/'+id)}catch(e){v.innerHTML='<p class="err">Set konnte nicht geladen werden.</p>';return}
+  const set=setCache[id];S.sets[id]={name:set.name,logo:set.logo||'',total:set.cards.length};save();
+  v.innerHTML=`<button class="back" id="bk">‹ Alle Sets</button><h2>${esc(set.name)}</h2>
+  <div class="sum"><b id="prog"></b><div class="bar"><i id="pb"></i></div><div class="hint" id="miss">Preise werden geladen …</div></div>
+  <div class="chips">${[['all','Alle'],['miss','Fehlend'],['have','Vorhanden']].map(([k,l])=>`<button data-f="${k}" class="${flt===k?'on':''}">${l}</button>`).join('')}</div>
+  <div class="grid" id="gr"></div>`;
+  $('#bk').onclick=renderSets;
+  v.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{flt=b.dataset.f;v.querySelectorAll('.chips button').forEach(x=>x.classList.toggle('on',x===b));applyFlt()});
+  const gr=$('#gr');
+  set.cards.forEach(c=>{
+    const el=document.createElement('div');el.dataset.id=c.id;
+    el.innerHTML=`${c.image?`<img src="${esc(img(c))}" alt="${esc(c.name)}" loading="lazy">`:`<div class="ph">${esc(c.name)}</div>`}<div class="n">${esc(c.localId)} ${esc(c.name)}</div><div class="p">…</div>`;
+    el.onclick=e=>{if(e.target.closest('a'))return;
+      if(S.owned[c.id])delete S.owned[c.id];else S.owned[c.id]=1;save();mark(el);upd(id);applyFlt()};
+    mark(el);gr.appendChild(el);
+  });
+  gr.addEventListener('priced',()=>sumMiss());
+  function mark(el){el.className='c '+(S.owned[el.dataset.id]?'have':'miss')}
+  function upd(sid){const n=countOwned(sid),t=set.cards.length;$('#prog').textContent=`${n} von ${t} Karten (${t-n} fehlen)`;$('#pb').style.width=(n/t*100)+'%';sumMiss()}
+  function applyFlt(){gr.querySelectorAll('.c').forEach(el=>el.hidden=flt==='miss'&&el.classList.contains('have')||flt==='have'&&el.classList.contains('miss'))}
+  function sumMiss(){let s=0,n=0;gr.querySelectorAll('.c.miss .p').forEach(p=>{if(p.dataset.v){s+=+p.dataset.v;n++}});
+    $('#miss').textContent=`Fehlende Karten kosten zusammen ca. ${eur(s)} (Cardmarket-Trend, ${LANGS[S.lang].n})`}
+  upd(id);applyFlt();
+  pool(set.cards,async c=>{const el=gr.querySelector(`[data-id="${CSS.escape(c.id)}"] .p`);if(el)fillPrice(el,c.id,c.name)});
+}
+</script>
+</body>
+</html>
